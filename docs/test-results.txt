@@ -1,3 +1,9 @@
+test_dispatch_404_retries_and_persists_success (test_build_dispatch.DispatchTests.test_dispatch_404_retries_and_persists_success) ... ok
+test_network_uncertainty_never_blindly_redispatches (test_build_dispatch.DispatchTests.test_network_uncertainty_never_blindly_redispatches) ... ok
+test_permission_failure_is_not_retried_as_registration_delay (test_build_dispatch.DispatchTests.test_permission_failure_is_not_retried_as_registration_delay) ... ok
+test_retry_after_404_dispatches_instead_of_only_waiting_for_artifact (test_build_dispatch.DispatchTests.test_retry_after_404_dispatches_instead_of_only_waiting_for_artifact) ... ok
+test_unregistered_workflow_keeps_resumable_state (test_build_dispatch.DispatchTests.test_unregistered_workflow_keeps_resumable_state) ... ok
+test_waits_for_first_registration_then_continues (test_build_dispatch.DispatchTests.test_waits_for_first_registration_then_continues) ... ok
 test_accepts_user_port_without_assuming_other_ports (test_build_network.BuildNetworkTests.test_accepts_user_port_without_assuming_other_ports) ... ok
 test_distinguishes_network_causes (test_build_network.BuildNetworkTests.test_distinguishes_network_causes) ... ok
 test_fetch_preserves_specific_error (test_build_network.BuildNetworkTests.test_fetch_preserves_specific_error) ... ok
@@ -81,6 +87,6 @@ test_successful_download_validates_pe_and_writes_commit_receipt (test_vscode_bui
 test_vscode_tasks_use_process_arguments_and_current_workspace (test_vscode_build.VSCodeBuildTests.test_vscode_tasks_use_process_arguments_and_current_workspace) ... ok
 
 ----------------------------------------------------------------------
-Ran 81 tests in 1.327s
+Ran 87 tests in 1.244s
 
 OK (skipped=3)

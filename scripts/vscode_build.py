@@ -41,6 +41,10 @@ class BuildError(RuntimeError):
     pass
 
 
+class RunNotFound(BuildError):
+    pass
+
+
 def say(message):
     print(message, flush=True)
 
@@ -302,7 +306,75 @@ def find_run(gh, cfg, state, attempts=30):
         if len(matches) == 1: return matches[0]
         if len(matches) > 1: raise BuildError("构建请求匹配到多个任务，已停止以避免取错安装包。")
         if attempt < attempts - 1: time.sleep(3)
-    raise BuildError("GitHub 尚未返回本次构建编号。稍后运行“取回上次 Windows 安装包”继续，不会取用其他构建。")
+    raise RunNotFound("GitHub 尚未返回本次构建编号。稍后运行“取回上次 Windows 安装包”继续，不会取用其他构建。")
+
+
+def wait_for_workflow(gh, cfg, attempts=20):
+    endpoint = "repos/" + cfg["repository"] + "/actions/workflows/" + urllib.parse.quote(cfg["workflow"], safe="")
+    for attempt in range(attempts):
+        result = execute([gh, "api", endpoint], check=False)
+        if result.returncode == 0:
+            data = json.loads(result.stdout)
+            if data.get("state") != "active":
+                raise BuildError("Windows 工作流未启用，请在 GitHub 仓库的 Actions 中核实启用状态。")
+            return data
+        message = (result.stderr or "") + (result.stdout or "")
+        if not re.search(r"\b404\b", message):
+            raise BuildError("读取 GitHub 工作流失败：" + message.strip()[:500])
+        if attempt < attempts - 1:
+            say(f"GitHub 正在注册刚上传的工作流，等待后重试（{attempt + 1}/{attempts}）…")
+            time.sleep(3)
+    raise BuildError("GitHub 暂未识别工作流。源码已上传，可稍后重新运行 build 继续；不会把它当作已启动的构建。")
+
+
+def dispatch_workflow(gh, cfg, state, attempts=3):
+    state_path = ROOT / ".local-data/windows-build.json"
+    for attempt in range(attempts):
+        state["status"] = "waiting_workflow"
+        atomic_json(state_path, state)
+        wait_for_workflow(gh, cfg)
+        state["status"] = "dispatching"
+        atomic_json(state_path, state)
+        result = execute([gh, "workflow", "run", cfg["workflow"], "--repo", cfg["repository"],
+            "--ref", cfg["branch"], "-f", "request_id=" + state["request_id"]], check=False)
+        if result.returncode == 0:
+            state["status"] = "dispatched"
+            state.pop("last_error", None)
+            atomic_json(state_path, state)
+            say("Windows 构建已触发，正在获取本次构建编号…")
+            return
+        message = ((result.stderr or "") + (result.stdout or "")).strip()
+        state["last_error"] = message[:500]
+        if re.search(r"\b404\b", message):
+            state["status"] = "waiting_workflow"
+            atomic_json(state_path, state)
+            if attempt < attempts - 1:
+                say("GitHub 触发接口暂未就绪，等待后重试…")
+                time.sleep(3)
+                continue
+            raise BuildError("工作流触发仍返回 HTTP 404。源码已上传，请稍后重新运行 build 继续。")
+        if re.search(r"\b4\d\d\b", message):
+            state["status"] = "dispatch_failed"
+            atomic_json(state_path, state)
+            raise BuildError("GitHub 未接受构建请求：" + message[:500])
+        # 网络中断可能发生在服务端已接受请求之后；不能盲目重发。
+        state["status"] = "dispatch_unknown"
+        atomic_json(state_path, state)
+        raise BuildError("构建请求结果待确认：" + message[:350] + "。重新运行 build 会先查找原请求，避免重复触发。")
+
+
+def resume_build(gh, cfg, state):
+    status = state.get("status")
+    if status in ("waiting_workflow", "workflow_not_ready", "dispatch_failed"):
+        dispatch_workflow(gh, cfg, state)
+    elif status in ("dispatching", "dispatch_unknown") and not state.get("run_id"):
+        try:
+            run = find_run(gh, cfg, state, attempts=5)
+        except RunNotFound:
+            raise BuildError("上次构建请求结果仍不确定，未自动重发。请先核实 GitHub Actions；确认没有创建任务后可运行 build --fresh。") from None
+        state.update(status="dispatched", run_id=run["databaseId"], url=run["url"])
+        atomic_json(ROOT / ".local-data/windows-build.json", state)
+    return download(gh, cfg, state)
 
 
 def validate_exe(path):
@@ -316,6 +388,8 @@ def validate_exe(path):
 
 def download(gh, cfg, state):
     if state.get("repository") != cfg["repository"]: raise BuildError("构建记录与目标仓库不一致")
+    if state.get("status") in ("waiting_workflow", "workflow_not_ready", "dispatch_failed") and not state.get("run_id"):
+        raise BuildError("上次构建尚未启动，请运行 build 完成触发后再下载。")
     state_path = ROOT / ".local-data/windows-build.json"
     if not state.get("run_id"):
         run = find_run(gh, cfg, state)
@@ -357,10 +431,10 @@ def build(gh, cfg, fresh=False):
     if state_path.exists() and not fresh:
         old = json.loads(state_path.read_text(encoding="utf-8"))
         if old.get("commit") == commit and old.get("repository") == cfg["repository"] and old.get("status") != "failed":
-            return download(gh, cfg, old)
-    state = {"repository": cfg["repository"], "commit": commit, "branch": cfg["branch"], "request_id": uuid.uuid4().hex, "status": "dispatching"}
+            return resume_build(gh, cfg, old)
+    state = {"repository": cfg["repository"], "commit": commit, "branch": cfg["branch"], "request_id": uuid.uuid4().hex, "status": "waiting_workflow"}
     atomic_json(state_path, state)
-    execute([gh, "workflow", "run", cfg["workflow"], "--repo", cfg["repository"], "--ref", cfg["branch"], "-f", "request_id=" + state["request_id"]], capture=False)
+    dispatch_workflow(gh, cfg, state)
     return download(gh, cfg, state)
 
 

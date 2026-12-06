@@ -18,6 +18,8 @@ python3 scripts/vscode_build.py build
 
 其他任务包括环境检查、首次登录、取回上次安装包、启动客户端、运行离线演示和本地测试。构建中断后可运行“取回上次 Windows 安装包”继续，不必重新上传。失败构建不会被当作成功产物下载。构建记录和 SHA-256 在 `dist/installer/build-info.json`；相同源码成功产物可直接复用，如需强制重新构建，执行 `python3 scripts/vscode_build.py build --fresh`。
 
+首次上传后，GitHub 可能尚未登记工作流。脚本会先检查工作流是否就绪，对注册期间的 HTTP 404 等待重试；明确未触发成功的请求，下次运行 `build` 会继续触发。若是请求超时而结果不确定，则先查找原请求，不盲目重发。尚未触发时不会直接进入下载等待。
+
 源码上传排除本地环境、凭据文件、运行数据、缓存和已有构建产物。GitHub CLI 使用自身的登录凭据管理，不把登录 Token 写进任务文件。更换仓库时编辑 `.vscode/windows-build.json`，并核实已有 `origin`；程序不会悄悄覆盖不同的远程地址。
 
 代理只作用于本项目打包进程及其 GitHub CLI / Git 子进程，不修改系统设置。可在不上传 Git 的 `.local-data/build-network.json` 中设置 `{"proxy":"http://127.0.0.1:17891"}`，或用 `--proxy` 临时覆盖。诊断与打包命令：
