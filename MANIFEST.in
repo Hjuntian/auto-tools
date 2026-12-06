@@ -1,0 +1,4 @@
+include ozon-automation-pipeline.md
+recursive-include presets *.json
+recursive-include assets *.ttf *.txt *.ico
+recursive-include packaging *.spec *.iss

@@ -1,0 +1,59 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Ozon：生成 Windows 安装包（上传代码）",
+      "type": "process",
+      "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "build"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "build"]},
+      "options": {"cwd": "${workspaceFolder}"},
+      "group": {"kind": "build", "isDefault": true},
+      "runOptions": {"instanceLimit": 1},
+      "presentation": {"reveal": "always", "panel": "dedicated", "clear": false},
+      "problemMatcher": []
+    },
+    {
+      "label": "Ozon：检查打包环境",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "doctor"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "doctor"]},
+      "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []
+    },
+    {
+      "label": "Ozon：首次登录 GitHub",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "login"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "login"]},
+      "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []
+    },
+    {
+      "label": "Ozon：取回上次 Windows 安装包",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "download"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "download"]},
+      "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []
+    },
+    {
+      "label": "Ozon：启动桌面客户端",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "run"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "run"]},
+      "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []
+    },
+    {
+      "label": "Ozon：运行离线演示",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "demo"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "demo"]},
+      "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []
+    },
+    {
+      "label": "Ozon：运行本地测试",
+      "type": "process", "command": "python3",
+      "args": ["${workspaceFolder}/scripts/vscode_build.py", "test"],
+      "windows": {"command": "py", "args": ["-3", "${workspaceFolder}/scripts/vscode_build.py", "test"]},
+      "options": {"cwd": "${workspaceFolder}"}, "group": "test", "problemMatcher": []
+    }
+  ]
+}

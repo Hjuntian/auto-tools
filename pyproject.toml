@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ozon-helper"
+version = "0.1.0"
+description = "Ozon 本地选品、修图、定价与导出桌面工具"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.7,<3", "Pillow>=10", "numpy>=1.26", "openpyxl>=3.1", "httpx>=0.27", "boto3>=1.34", "watchdog>=4", "PySide6>=6.7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-qt>=4", "pyinstaller>=6"]
+
+[project.scripts]
+ozon-helper = "app.main:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.data-files]
+"share/ozon-helper/presets" = ["presets/default.ozonprofile.json"]
+"share/ozon-helper/assets" = ["assets/app_icon.ico"]
+"share/ozon-helper/assets/fonts" = ["assets/fonts/DejaVuSans.ttf", "assets/fonts/LICENSE-DejaVu.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+

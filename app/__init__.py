@@ -1,0 +1,1 @@
+"""OzonHelper desktop client."""

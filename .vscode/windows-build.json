@@ -1,0 +1,6 @@
+{
+  "repository": "Hjuntian/auto-tools",
+  "branch": "main",
+  "workflow": "build-windows.yml",
+  "artifact": "OzonHelper-Windows"
+}

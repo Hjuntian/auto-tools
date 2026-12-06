@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+outputs/
+.local-data/
+.tools/
+credentials.json
+*.log
+.DS_Store
+

@@ -1,0 +1,86 @@
+test_accepts_user_port_without_assuming_other_ports (test_build_network.BuildNetworkTests.test_accepts_user_port_without_assuming_other_ports) ... ok
+test_distinguishes_network_causes (test_build_network.BuildNetworkTests.test_distinguishes_network_causes) ... ok
+test_fetch_preserves_specific_error (test_build_network.BuildNetworkTests.test_fetch_preserves_specific_error) ... ok
+test_project_proxy_reaches_child_process_environment (test_build_network.BuildNetworkTests.test_project_proxy_reaches_child_process_environment) ... ok
+test_bad_config_is_rejected (test_enricher_and_cache.EnricherTests.test_bad_config_is_rejected) ... ok
+test_cache_and_configuration_invalidation (test_enricher_and_cache.EnricherTests.test_cache_and_configuration_invalidation) ... ok
+test_corrupt_cache_recovers (test_enricher_and_cache.EnricherTests.test_corrupt_cache_recovers) ... ok
+test_nested_secret_scrubbing (test_enricher_and_cache.EnricherTests.test_nested_secret_scrubbing) ... ok
+test_profile_roundtrip_and_tamper_detection (test_enricher_and_cache.EnricherTests.test_profile_roundtrip_and_tamper_detection) ... ok
+test_adult_title_is_not_certification (test_filter_with_whitelist.FilterTests.test_adult_title_is_not_certification) ... ok
+test_all_hard_cases (test_filter_with_whitelist.FilterTests.test_all_hard_cases) ... ok
+test_exemption_does_not_hide_other_risk (test_filter_with_whitelist.FilterTests.test_exemption_does_not_hide_other_risk) ... ok
+test_listing_date (test_filter_with_whitelist.FilterTests.test_listing_date) ... ok
+test_missing_data_is_unknown_not_invented (test_filter_with_whitelist.FilterTests.test_missing_data_is_unknown_not_invented) ... ok
+test_numeric_limits (test_filter_with_whitelist.FilterTests.test_numeric_limits) ... ok
+test_scoped_exemptions (test_filter_with_whitelist.FilterTests.test_scoped_exemptions) ... ok
+test_does_not_archive_file_rewritten_during_job (test_folder_watcher.WatcherTests.test_does_not_archive_file_rewritten_during_job) ... ok
+test_ignores_temporary_files_and_does_not_retry_forever (test_folder_watcher.WatcherTests.test_ignores_temporary_files_and_does_not_retry_forever) ... ok
+test_waits_for_stability_and_archives_after_success (test_folder_watcher.WatcherTests.test_waits_for_stability_and_archives_after_success) ... ok
+test_cancellation_has_full_report (test_full_pipeline.PipelineTests.test_cancellation_has_full_report) ... ok
+test_estimated_weight_stays_review (test_full_pipeline.PipelineTests.test_estimated_weight_stays_review) ... ok
+test_offline_end_to_end_and_cache (test_full_pipeline.PipelineTests.test_offline_end_to_end_and_cache) ... ok
+test_pricing_fail_does_not_call_cloud (test_full_pipeline.PipelineTests.test_pricing_fail_does_not_call_cloud) ... ok
+test_provider_failure_does_not_discard_remaining_rows (test_full_pipeline.PipelineTests.test_provider_failure_does_not_discard_remaining_rows) ... ok
+test_simulated_cloud_chain_exports_only_ready_with_public_urls (test_full_pipeline.PipelineTests.test_simulated_cloud_chain_exports_only_ready_with_public_urls) ... ok
+test_column_mapping_and_credentials_are_separate (test_gui.GUISmokeTests.test_column_mapping_and_credentials_are_separate) ... skipped '本机未安装 PySide6'
+test_review_defaults_only_ready_products_selected (test_gui.GUISmokeTests.test_review_defaults_only_ready_products_selected) ... skipped '本机未安装 PySide6'
+test_three_pages_and_default_profile (test_gui.GUISmokeTests.test_three_pages_and_default_profile) ... skipped '本机未安装 PySide6'
+test_blank_broken_small_and_bad_border (test_image_qc.ImageTests.test_blank_broken_small_and_bad_border) ... ok
+test_cancellation (test_image_qc.ImageTests.test_cancellation) ... ok
+test_cyrillic_font_and_local_render (test_image_qc.ImageTests.test_cyrillic_font_and_local_render) ... ok
+test_missing_dimensions_block_composer (test_image_qc.ImageTests.test_missing_dimensions_block_composer) ... ok
+test_mock_suite_dimensions_and_cache (test_image_qc.ImageTests.test_mock_suite_dimensions_and_cache) ... ok
+test_qc_retries_once (test_image_qc.ImageTests.test_qc_retries_once) ... ok
+test_retry_failure_is_terminal (test_image_qc.ImageTests.test_retry_failure_is_terminal) ... ok
+test_square_outputs_are_adapted_without_stretching (test_image_qc.ImageTests.test_square_outputs_are_adapted_without_stretching) ... ok
+test_suite_requires_scene_and_dimensions (test_image_qc.ImageTests.test_suite_requires_scene_and_dimensions) ... ok
+test_translation_locks_numbers_and_bounds (test_image_qc.ImageTests.test_translation_locks_numbers_and_bounds) ... ok
+test_dimensions (test_importer_dirty_data.ImporterTests.test_dimensions) ... ok
+test_duplicate_sku_is_not_overwritten (test_importer_dirty_data.ImporterTests.test_duplicate_sku_is_not_overwritten) ... ok
+test_gb18030_csv_preamble (test_importer_dirty_data.ImporterTests.test_gb18030_csv_preamble) ... ok
+test_images (test_importer_dirty_data.ImporterTests.test_images) ... ok
+test_mapping_required_and_override (test_importer_dirty_data.ImporterTests.test_mapping_required_and_override) ... ok
+test_price_policies (test_importer_dirty_data.ImporterTests.test_price_policies) ... ok
+test_remembers_multiple_unknown_formats (test_importer_dirty_data.ImporterTests.test_remembers_multiple_unknown_formats) ... ok
+test_unknown_values (test_importer_dirty_data.ImporterTests.test_unknown_values) ... ok
+test_weight_units (test_importer_dirty_data.ImporterTests.test_weight_units) ... ok
+test_xlsx_finds_data_sheet (test_importer_dirty_data.ImporterTests.test_xlsx_finds_data_sheet) ... ok
+test_both_profit_modes_reverse_verified (test_multi_carrier_pricing.PricingTests.test_both_profit_modes_reverse_verified) ... ok
+test_cheapest_eligible_carrier (test_multi_carrier_pricing.PricingTests.test_cheapest_eligible_carrier) ... ok
+test_denominator_and_price_cap (test_multi_carrier_pricing.PricingTests.test_denominator_and_price_cap) ... ok
+test_fragile_packaging (test_multi_carrier_pricing.PricingTests.test_fragile_packaging) ... ok
+test_large_freight (test_multi_carrier_pricing.PricingTests.test_large_freight) ... ok
+test_minimum_profit_and_rounding (test_multi_carrier_pricing.PricingTests.test_minimum_profit_and_rounding) ... ok
+test_volumetric_weight_exceeds_channel (test_multi_carrier_pricing.PricingTests.test_volumetric_weight_exceeds_channel) ... ok
+test_image_reference_and_no_auth_leak (test_providers.ProviderTests.test_image_reference_and_no_auth_leak) ... ok
+test_invalid_key_and_invalid_json_diagnostics (test_providers.ProviderTests.test_invalid_key_and_invalid_json_diagnostics) ... ok
+test_openai_structured_result (test_providers.ProviderTests.test_openai_structured_result) ... ok
+test_ozon_payload_and_receipt_prevents_resubmission (test_providers.ProviderTests.test_ozon_payload_and_receipt_prevents_resubmission) ... ok
+test_s3_private_objects_do_not_pass (test_providers.ProviderTests.test_s3_private_objects_do_not_pass) ... ok
+test_s3_uses_content_hash_and_checks_public_access (test_providers.ProviderTests.test_s3_uses_content_hash_and_checks_public_access) ... ok
+test_cycle_duplicate_and_missing_dependency_are_rejected (test_stages.StageTests.test_cycle_duplicate_and_missing_dependency_are_rejected) ... ok
+test_disabled_stage_is_recorded_and_reject_stops_graph (test_stages.StageTests.test_disabled_stage_is_recorded_and_reject_stops_graph) ... ok
+test_pipeline_custom_rule_runs_before_cloud (test_stages.StageTests.test_pipeline_custom_rule_runs_before_cloud) ... ok
+test_profile_can_disable_a_stage_without_auto_release (test_stages.StageTests.test_profile_can_disable_a_stage_without_auto_release) ... ok
+test_topological_order_and_plugin_insertion (test_stages.StageTests.test_topological_order_and_plugin_insertion) ... ok
+test_local_images_never_pass_as_public (test_template_sniffer_export.ExportTests.test_local_images_never_pass_as_public) ... ok
+test_missing_template_columns_blocks_export (test_template_sniffer_export.ExportTests.test_missing_template_columns_blocks_export) ... ok
+test_multiline_template_preserved_and_dimensions_first (test_template_sniffer_export.ExportTests.test_multiline_template_preserved_and_dimensions_first) ... ok
+test_reports_include_every_status_and_no_formulas (test_template_sniffer_export.ExportTests.test_reports_include_every_status_and_no_formulas) ... ok
+test_build_and_download_cannot_run_concurrently (test_vscode_build.VSCodeBuildTests.test_build_and_download_cannot_run_concurrently) ... ok
+test_cli_bootstrap_checks_checksum_before_installing (test_vscode_build.VSCodeBuildTests.test_cli_bootstrap_checks_checksum_before_installing) ... ok
+test_existing_login_without_workflow_scope_refreshes_permissions (test_vscode_build.VSCodeBuildTests.test_existing_login_without_workflow_scope_refreshes_permissions) ... ok
+test_failed_or_wrong_commit_never_replaces_existing_installer (test_vscode_build.VSCodeBuildTests.test_failed_or_wrong_commit_never_replaces_existing_installer) ... ok
+test_first_connection_preserves_local_sources_and_readme (test_vscode_build.VSCodeBuildTests.test_first_connection_preserves_local_sources_and_readme) ... ok
+test_first_login_requests_permission_to_publish_workflow (test_vscode_build.VSCodeBuildTests.test_first_login_requests_permission_to_publish_workflow) ... ok
+test_installer_rejects_non_pe (test_vscode_build.VSCodeBuildTests.test_installer_rejects_non_pe) ... ok
+test_run_matching_does_not_take_latest_unrelated_build (test_vscode_build.VSCodeBuildTests.test_run_matching_does_not_take_latest_unrelated_build) ... ok
+test_source_manifest_excludes_runtime_data_and_includes_build_inputs (test_vscode_build.VSCodeBuildTests.test_source_manifest_excludes_runtime_data_and_includes_build_inputs) ... ok
+test_successful_download_validates_pe_and_writes_commit_receipt (test_vscode_build.VSCodeBuildTests.test_successful_download_validates_pe_and_writes_commit_receipt) ... ok
+test_vscode_tasks_use_process_arguments_and_current_workspace (test_vscode_build.VSCodeBuildTests.test_vscode_tasks_use_process_arguments_and_current_workspace) ... ok
+
+----------------------------------------------------------------------
+Ran 81 tests in 1.327s
+
+OK (skipped=3)

@@ -1,0 +1,419 @@
+"""VS Code 任务入口。辅助脚本仅用标准库，兼容 macOS 自带的 Python 3.9。"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import urllib.parse
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from contextlib import contextmanager
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_ENTRIES = (
+    ".github", ".vscode", ".gitignore", "app", "assets", "presets", "packaging", "scripts", "tests", "docs",
+    "pyproject.toml", "MANIFEST.in", "README.md", "ozon-automation-pipeline.md",
+    "setup.command", "start.command", "demo.command", "start.bat",
+)
+EXCLUDED = {".git", ".venv", ".tools", ".local-data", "build", "dist", "outputs", "__pycache__", ".pytest_cache"}
+
+
+class BuildError(RuntimeError):
+    pass
+
+
+def say(message):
+    print(message, flush=True)
+
+
+def execute(args, cwd=None, capture=True, check=True):
+    result = subprocess.run([str(a) for a in args], cwd=cwd or ROOT, text=True, encoding="utf-8", errors="replace",
+                            stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None)
+    if check and result.returncode:
+        raise BuildError((result.stderr or result.stdout or f"命令执行失败：{args[0]}").strip())
+    return result
+
+
+def atomic_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(path)
+
+
+@contextmanager
+def build_lock():
+    """跨任务互斥；进程退出时由操作系统释放，无需手动清理残留锁。"""
+    path = ROOT / ".local-data/windows-build.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = path.open("a+b")
+    acquired = False
+    try:
+        if os.name == "nt":
+            import msvcrt
+            if path.stat().st_size == 0: stream.write(b"0"); stream.flush()
+            stream.seek(0)
+            try: msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError: raise BuildError("已有打包或下载任务运行，请等待当前任务结束。") from None
+        else:
+            import fcntl
+            try: fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: raise BuildError("已有打包或下载任务运行，请等待当前任务结束。") from None
+        acquired = True
+        yield
+    finally:
+        if acquired:
+            if os.name == "nt":
+                stream.seek(0); msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else: fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        stream.close()
+
+
+def config():
+    value = json.loads((ROOT / ".vscode/windows-build.json").read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value["repository"]):
+        raise BuildError("仓库地址格式应为 owner/repository")
+    return value
+
+
+def find_gh():
+    name = "gh.exe" if os.name == "nt" else "gh"
+    local = ROOT / ".tools/gh/bin" / name
+    return str(local) if local.is_file() else shutil.which("gh")
+
+
+def proxy_url(value):
+    value = str(value).strip()
+    if value.isdecimal(): value = "127.0.0.1:" + value
+    if "://" not in value: value = "http://" + value
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise BuildError("代理端口无效，例如 127.0.0.1:17891") from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or not port or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+        raise BuildError("请填写 HTTP/混合代理地址，例如 http://127.0.0.1:17891；不要填写订阅链接或账号密码。")
+    return value.rstrip("/")
+
+
+def configure_proxy(override=None):
+    path = ROOT / ".local-data/build-network.json"
+    value = override
+    if value is None and path.exists(): value = json.loads(path.read_text(encoding="utf-8")).get("proxy")
+    if not value: return None
+    value = proxy_url(value)
+    # 只修改当前打包进程及其 gh/git 子进程，不写 shell 配置或系统代理。
+    for key in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+        os.environ[key] = value
+    urllib.request.install_opener(urllib.request.build_opener())
+    return value
+
+
+def network_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        if error.code == 429 or (error.headers or {}).get("X-RateLimit-Remaining") == "0":
+            return "GitHub API 限流（HTTP %s），请稍后重试；不代表代理未连接。" % error.code
+        if error.code == 407: return "代理要求身份验证（HTTP 407），请检查代理客户端的本地访问设置。"
+        return "GitHub 返回 HTTP %s，请检查访问限制或代理出口，尚不能断定具体原因。" % error.code
+    reason = getattr(error, "reason", error)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "TLS 证书验证失败，请检查当前 Python 的 CA 证书和代理证书配置。"
+    if isinstance(reason, socket.gaierror):
+        return "DNS 解析失败，请检查域名解析及当前打包进程是否使用了代理。"
+    if isinstance(reason, ConnectionRefusedError):
+        return "连接被拒绝，请确认代理软件已运行，并且填写的是 HTTP/混合代理端口。"
+    if isinstance(reason, TimeoutError): return "连接超时，请检查代理端口、代理出口及 GitHub 是否可访问。"
+    text = re.sub(r"(https?://)[^/@\s]+@", r"\1***@", str(reason))
+    return "网络连接失败：" + text[:300]
+
+
+def fetch_bytes(url, timeout=60):
+    request = urllib.request.Request(url, headers={"User-Agent": "OzonHelper-VSCode-Build", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response: return response.read()
+    except (urllib.error.URLError, TimeoutError, ssl.SSLError) as exc:
+        raise BuildError(network_error(exc)) from None
+
+
+def network_probe():
+    say("Python：" + sys.executable)
+    proxies = urllib.request.getproxies()
+    visible = False
+    for key in ("http", "https", "all"):
+        value = proxies.get(key)
+        if not value: continue
+        parsed = urllib.parse.urlsplit(value if "://" in value else "http://" + value)
+        say(f"{key.upper()} 代理：{parsed.scheme}://{parsed.hostname}:{parsed.port}")
+        visible = True
+    if not visible: say("当前 Python 进程未检测到 HTTP(S) 代理配置。")
+    say("检查 GitHub API 连接（保留 TLS 证书校验，最长 15 秒）…")
+    result = json.loads(fetch_bytes("https://api.github.com/repos/cli/cli/releases/latest", timeout=15))
+    if not result.get("tag_name"): raise BuildError("GitHub 返回内容异常，请检查代理是否返回了拦截页面。")
+    say("GitHub API 连接成功，GitHub CLI 最新版本：" + result["tag_name"])
+    return True
+
+
+def install_gh():
+    found = find_gh()
+    if found: return found
+    machine = platform.machine().lower()
+    arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64", "amd64": "amd64"}.get(machine)
+    system = {"Darwin": "macOS", "Windows": "windows", "Linux": "linux"}.get(platform.system())
+    if not arch or not system: raise BuildError("请为当前系统自行安装 GitHub CLI：https://cli.github.com/")
+    release = json.loads(fetch_bytes("https://api.github.com/repos/cli/cli/releases/latest"))
+    version = release["tag_name"].removeprefix("v")
+    extension = "tar.gz" if system == "linux" else "zip"
+    filename = f"gh_{version}_{system}_{arch}.{extension}"
+    assets = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
+    if filename not in assets: raise BuildError("该平台暂未提供 GitHub CLI 下载，请自行安装。")
+    checksums_name = f"gh_{version}_checksums.txt"
+    checksums = fetch_bytes(assets[checksums_name]).decode("utf-8")
+    entries = [line.split() for line in checksums.splitlines() if line.strip()]
+    expected = next((parts[0] for parts in entries if len(parts) >= 2 and parts[-1].lstrip("*") == filename), None)
+    say("首次使用：正在从 GitHub 官方发行页安装项目内 GitHub CLI，无需管理员权限…")
+    archive = fetch_bytes(assets[filename])
+    if not expected or hashlib.sha256(archive).hexdigest() != expected:
+        raise BuildError("GitHub CLI 下载校验失败，未安装，请重试。")
+    executable = "gh.exe" if system == "windows" else "gh"
+    if extension == "zip":
+        with zipfile.ZipFile(io.BytesIO(archive)) as package:
+            files = [n for n in package.namelist() if n.endswith("bin/" + executable)]
+            if len(files) != 1: raise BuildError("GitHub CLI 压缩包内容异常")
+            binary = package.read(files[0])
+    else:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
+            files = [m for m in package.getmembers() if m.isfile() and m.name.endswith("bin/gh")]
+            if len(files) != 1: raise BuildError("GitHub CLI 压缩包内容异常")
+            binary = package.extractfile(files[0]).read()
+    target = ROOT / ".tools/gh/bin" / executable
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix(".download")
+    temp.write_bytes(binary); temp.chmod(0o755); temp.replace(target)
+    return str(target)
+
+
+def auth_gh():
+    gh = install_gh()
+    status = execute([gh, "auth", "status", "--hostname", "github.com"], check=False)
+    if status.returncode:
+        say("请根据终端提示完成 GitHub 首次登录。登录凭据由 GitHub CLI 管理。")
+        execute([gh, "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--scopes", "workflow"], capture=False)
+    elif "Token scopes:" in ((status.stdout or "") + (status.stderr or "")) and not re.search(r"['\"]workflow['\"]", (status.stdout or "") + (status.stderr or "")):
+        say("需要 workflow 权限来上传项目的 Windows 构建配置，请按终端提示补充授权。")
+        execute([gh, "auth", "refresh", "--hostname", "github.com", "--scopes", "workflow"], capture=False)
+    return gh
+
+
+def git_args(gh):
+    helper = "!" + shlex.quote(str(gh).replace("\\", "/")) + " auth git-credential"
+    return ["git", "-c", "credential.https://github.com.helper=", "-c", "credential.https://github.com.helper=" + helper]
+
+
+def connect_repo(gh, cfg):
+    if not shutil.which("git"): raise BuildError("缺少 Git，请先安装 Git，再重新运行此任务。")
+    expected = "https://github.com/" + cfg["repository"] + ".git"
+    metadata = json.loads(execute([gh, "repo", "view", cfg["repository"], "--json", "nameWithOwner,defaultBranchRef,visibility"]).stdout)
+    say(f"目标仓库：{metadata['nameWithOwner']} · {metadata['visibility']}")
+    if not (ROOT / ".git").exists():
+        # 仅移入克隆得到的 Git 元数据，不覆盖当前工作区的任何源码。
+        state_dir = ROOT / ".local-data"; state_dir.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=state_dir) as tmp:
+            cloned = Path(tmp) / "repository"
+            execute(git_args(gh) + ["clone", "--no-checkout", "--branch", cfg["branch"], expected, cloned])
+            shutil.move(str(cloned / ".git"), str(ROOT / ".git"))
+        execute(["git", "reset", "--mixed", "HEAD"])
+    top = Path(execute(["git", "rev-parse", "--show-toplevel"]).stdout.strip()).resolve()
+    if top != ROOT.resolve(): raise BuildError("当前目录不是此 Git 仓库的根目录，已停止以避免误操作其他项目。")
+    remote = execute(["git", "remote", "get-url", "origin"]).stdout.strip()
+    aliases = {expected.lower(), expected.removesuffix(".git").lower(), ("git@github.com:" + cfg["repository"] + ".git").lower()}
+    if remote.lower() not in aliases: raise BuildError("origin 与打包配置不一致，请先在源代码管理中核实远程仓库。")
+    branch = execute(["git", "branch", "--show-current"]).stdout.strip()
+    if branch != cfg["branch"]: raise BuildError(f"请先在 VS Code 左下角切换到 {cfg['branch']} 分支。")
+    return metadata
+
+
+def publishable(path):
+    parts = Path(path).parts
+    return (bool(parts) and parts[0] in SOURCE_ENTRIES and not any(part in EXCLUDED for part in parts)
+            and not path.endswith((".pyc", ".log", ".pem", ".key", ".p12", ".pfx"))
+            and not any(part == "credentials.json" or part == ".env" or part.startswith(".env.") for part in parts))
+
+
+def source_files():
+    files = []
+    for entry in SOURCE_ENTRIES:
+        path = ROOT / entry
+        if path.is_file(): files.append(path)
+        elif path.is_dir(): files.extend(p for p in path.rglob("*") if p.is_file() and publishable(p.relative_to(ROOT).as_posix()))
+    return sorted(files)
+
+
+def publish(gh, cfg):
+    connect_repo(gh, cfg)
+    # 保留用户已有暂存区；若含运行数据，直接停止，不重置或悄悄提交。
+    staged = execute(["git", "diff", "--cached", "--name-only", "-z"]).stdout.split("\0")
+    tracked = execute(["git", "ls-files", "-z"]).stdout.split("\0")
+    unsafe = [p for p in staged + tracked if p and not publishable(p)]
+    if unsafe: raise BuildError("Git 中存在源码范围之外的文件，请先处理：" + ", ".join(sorted(set(unsafe))[:8]))
+    execute(["git", "add", "--"] + [entry for entry in SOURCE_ENTRIES if (ROOT / entry).exists()])
+    changed = execute(["git", "diff", "--cached", "--quiet"], check=False)
+    if changed.returncode not in (0, 1): raise BuildError("无法检查待提交代码")
+    if changed.returncode == 1:
+        if not execute(["git", "config", "user.email"], check=False).stdout.strip():
+            user = json.loads(execute([gh, "api", "user"]).stdout)
+            execute(["git", "config", "--local", "user.email", f"{user['id']}+{user['login']}@users.noreply.github.com"])
+        if not execute(["git", "config", "user.name"], check=False).stdout.strip():
+            user = json.loads(execute([gh, "api", "user"]).stdout)
+            execute(["git", "config", "--local", "user.name", user["login"]])
+        execute(["git", "commit", "-m", "Build OzonHelper Windows installer from VS Code"], capture=False)
+    commit = execute(["git", "rev-parse", "HEAD"]).stdout.strip()
+    say("正在上传源码提交 " + commit[:12] + " …")
+    try: execute(git_args(gh) + ["push", "--set-upstream", "origin", cfg["branch"]], capture=False)
+    except BuildError:
+        raise BuildError("上传失败。请检查网络、仓库权限；如远端有新提交，请在源代码管理中拉取并解决冲突。未执行强制推送。") from None
+    return commit
+
+
+def find_run(gh, cfg, state, attempts=30):
+    for attempt in range(attempts):
+        runs = json.loads(execute([gh, "run", "list", "--repo", cfg["repository"], "--workflow", cfg["workflow"],
+            "--commit", state["commit"], "--event", "workflow_dispatch", "--limit", "100",
+            "--json", "databaseId,displayTitle,headSha,url"]).stdout)
+        matches = [r for r in runs if r["headSha"] == state["commit"] and r["displayTitle"] == "Windows installer · " + state["request_id"]]
+        if len(matches) == 1: return matches[0]
+        if len(matches) > 1: raise BuildError("构建请求匹配到多个任务，已停止以避免取错安装包。")
+        if attempt < attempts - 1: time.sleep(3)
+    raise BuildError("GitHub 尚未返回本次构建编号。稍后运行“取回上次 Windows 安装包”继续，不会取用其他构建。")
+
+
+def validate_exe(path):
+    with path.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) != 64 or header[:2] != b"MZ": raise BuildError("产物不是有效的 Windows 安装程序")
+        offset = struct.unpack_from("<I", header, 60)[0]
+        stream.seek(offset)
+        if stream.read(4) != b"PE\0\0": raise BuildError("安装包格式校验失败")
+
+
+def download(gh, cfg, state):
+    if state.get("repository") != cfg["repository"]: raise BuildError("构建记录与目标仓库不一致")
+    state_path = ROOT / ".local-data/windows-build.json"
+    if not state.get("run_id"):
+        run = find_run(gh, cfg, state)
+        state.update(run_id=run["databaseId"], url=run["url"])
+        atomic_json(state_path, state)
+    run_id = str(state["run_id"])
+    say("正在跟踪 Windows 构建：" + state.get("url", run_id))
+    watch = execute([gh, "run", "watch", run_id, "--repo", cfg["repository"], "--interval", "5", "--exit-status"], capture=False, check=False)
+    run = json.loads(execute([gh, "run", "view", run_id, "--repo", cfg["repository"], "--json", "headSha,status,conclusion,url,displayTitle"]).stdout)
+    if run["headSha"] != state["commit"] or run["displayTitle"] != "Windows installer · " + state["request_id"]:
+        raise BuildError("构建对应源码不符，已阻止下载")
+    if watch.returncode or run["status"] != "completed" or run["conclusion"] != "success":
+        state["status"] = "failed"
+        atomic_json(state_path, state)
+        execute([gh, "run", "view", run_id, "--repo", cfg["repository"], "--log-failed"], capture=False, check=False)
+        raise BuildError("本次 Windows 构建未成功。项目目录如有旧安装包，不代表本次成功。请查看上方失败日志。")
+    state_dir = ROOT / ".local-data"; state_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=state_dir) as tmp:
+        execute([gh, "run", "download", run_id, "--repo", cfg["repository"], "--name", cfg["artifact"], "--dir", tmp], capture=False)
+        candidates = list(Path(tmp).rglob("OzonHelper_Setup.exe"))
+        if len(candidates) != 1: raise BuildError("构建产物缺少唯一的 OzonHelper_Setup.exe")
+        validate_exe(candidates[0])
+        target = ROOT / "dist/installer/OzonHelper_Setup.exe"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_suffix(".download")
+        shutil.copyfile(candidates[0], temp); temp.replace(target)
+    state.update(status="downloaded", sha256=hashlib.sha256(target.read_bytes()).hexdigest(), downloaded_at=datetime.now(timezone.utc).isoformat())
+    atomic_json(state_path, state)
+    atomic_json(target.parent / "build-info.json", state)
+    say("安装包已下载：" + str(target))
+    say("源码提交：" + state["commit"] + "\nSHA-256：" + state["sha256"])
+    say("在 VS Code 左侧 dist → installer 中找到此文件，Windows 试装通过后即可发送。")
+    return target
+
+
+def build(gh, cfg, fresh=False):
+    commit = publish(gh, cfg)
+    state_path = ROOT / ".local-data/windows-build.json"
+    if state_path.exists() and not fresh:
+        old = json.loads(state_path.read_text(encoding="utf-8"))
+        if old.get("commit") == commit and old.get("repository") == cfg["repository"] and old.get("status") != "failed":
+            return download(gh, cfg, old)
+    state = {"repository": cfg["repository"], "commit": commit, "branch": cfg["branch"], "request_id": uuid.uuid4().hex, "status": "dispatching"}
+    atomic_json(state_path, state)
+    execute([gh, "workflow", "run", cfg["workflow"], "--repo", cfg["repository"], "--ref", cfg["branch"], "-f", "request_id=" + state["request_id"]], capture=False)
+    return download(gh, cfg, state)
+
+
+def project_python():
+    path = ROOT / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+    if not path.is_file(): raise BuildError("尚未安装项目环境。Mac 请在此终端运行 ./setup.command；Windows 运行 start.bat。")
+    return str(path)
+
+
+def doctor():
+    cfg = config()
+    say("项目：" + str(ROOT))
+    say("Windows 构建仓库：" + cfg["repository"])
+    say("Git：" + (shutil.which("git") or "未安装"))
+    say("GitHub CLI：" + (find_gh() or "首次生成安装包时自动安装至 .tools/gh/"))
+    say("本地 Git：" + ("已连接，请用 git remote -v 查看" if (ROOT / ".git").exists() else "首次生成安装包时连接，不覆盖本地源码"))
+    say("成品位置：" + str(ROOT / "dist/installer/OzonHelper_Setup.exe"))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["doctor", "network", "login", "build", "download", "test", "demo", "run"])
+    parser.add_argument("--fresh", action="store_true", help="为相同源码重新发起构建")
+    parser.add_argument("--proxy", help="本次打包使用的 HTTP/混合代理，如 127.0.0.1:17891")
+    args = parser.parse_args(argv)
+    try:
+        if args.action in ("doctor", "network", "login", "build", "download"):
+            active_proxy = configure_proxy(args.proxy)
+            if active_proxy: say("本次打包代理：" + active_proxy)
+        if args.action == "doctor": doctor()
+        elif args.action == "network": network_probe()
+        elif args.action in ("login", "build", "download"):
+            with build_lock():
+                gh, cfg = auth_gh(), config()
+                if args.action == "login": say("GitHub 登录已就绪。返回“运行任务…”选择生成 Windows 安装包。")
+                elif args.action == "build": build(gh, cfg, args.fresh)
+                else:
+                    path = ROOT / ".local-data/windows-build.json"
+                    if not path.exists(): raise BuildError("还没有本机构建记录，请先运行“生成 Windows 安装包”。")
+                    download(gh, cfg, json.loads(path.read_text(encoding="utf-8")))
+        else:
+            python = project_python()
+            if args.action == "test": execute([python, "-m", "unittest", "discover", "-s", "tests", "-v"], capture=False)
+            elif args.action == "run": execute([python, "-m", "app.main"], capture=False)
+            else:
+                execute([python, "scripts/make_demo.py"], capture=False)
+                execute([python, "-m", "app.main", "tests/fixtures/dirty_1688_sample.csv", "--demo", "--data-dir", ".local-data", "--output", "outputs/demo"], capture=False)
+    except KeyboardInterrupt:
+        say("本地跟踪已停止，远端构建可能仍在运行；可用“取回上次 Windows 安装包”继续。")
+        return 130
+    except (BuildError, OSError, ValueError, KeyError) as exc:
+        say("任务未完成：" + str(exc)); return 1
+    return 0
+
+
+if __name__ == "__main__": raise SystemExit(main())
